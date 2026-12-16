@@ -1,0 +1,15 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: access-control
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5434/accesscontrol?sslmode=disable
+    username: app
+    password: app_dev_password
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
