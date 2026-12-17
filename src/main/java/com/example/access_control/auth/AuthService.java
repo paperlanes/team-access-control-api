@@ -28,4 +28,17 @@ public class AuthService {
         String hash = encoder.encode(request.password());
         return users.save(new User(email, hash));
     }
+    @Transactional(readOnly = true)
+    public User login(LoginRequest request) {
+        String email = request.email().trim().toLowerCase();
+
+        User user = users.findByEmail(email)
+                .orElseThrow(InvalidCredentialsException::new);
+
+        if (!encoder.matches(request.password(), user.getPasswordHash())) {
+            throw new InvalidCredentialsException();
+        }
+
+        return user;
+    }
 }
