@@ -1,5 +1,6 @@
 package com.example.access_control.auth;
 
+import com.example.access_control.user.User;
 import com.example.access_control.user.UserResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,9 +15,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final JwtService jwtService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, JwtService jwtService) {
         this.authService = authService;
+        this.jwtService = jwtService;
     }
 
     @PostMapping("/signup")
@@ -26,7 +29,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public UserResponse login(@Valid @RequestBody LoginRequest request) {
-        return UserResponse.from(authService.login(request));
+    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
+        User user = authService.login(request);
+        String token = jwtService.generateAccessToken(user);
+        return AuthResponse.bearer(token, UserResponse.from(user));
     }
 }
