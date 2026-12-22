@@ -1,5 +1,6 @@
 package com.example.access_control.auth;
 
+import com.example.access_control.sessions.RefreshTokenService;
 import com.example.access_control.user.User;
 import com.example.access_control.user.UserResponse;
 import jakarta.validation.Valid;
@@ -16,10 +17,14 @@ public class AuthController {
 
     private final AuthService authService;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
-    public AuthController(AuthService authService, JwtService jwtService) {
+    public AuthController(AuthService authService,
+                          JwtService jwtService,
+                          RefreshTokenService refreshTokenService) {
         this.authService = authService;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @PostMapping("/signup")
@@ -31,7 +36,22 @@ public class AuthController {
     @PostMapping("/login")
     public AuthResponse login(@Valid @RequestBody LoginRequest request) {
         User user = authService.login(request);
-        String token = jwtService.generateAccessToken(user);
-        return AuthResponse.bearer(token, UserResponse.from(user));
+        String accessToken = jwtService.generateAccessToken(user);
+        String refreshToken = refreshTokenService.issue(user.getId());
+        return AuthResponse.bearer(accessToken, refreshToken, UserResponse.from(user));
+    }
+
+    @PostMapping("/refresh")
+    public AuthResponse refresh(@Valid @RequestBody RefreshRequest request) {
+        RefreshTokenService.Rotation rotation = refreshTokenService.rotate(request.refreshToken());
+        User user = authService.getUser(rotation.userId());
+        String accessToken = jwtService.generateAccessToken(user);
+        return AuthResponse.bearer(accessToken, rotation.refreshToken(), UserResponse.from(user));
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@Valid @RequestBody RefreshRequest request) {
+        refreshTokenService.revoke(request.refreshToken());
     }
 }

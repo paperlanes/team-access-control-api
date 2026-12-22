@@ -6,6 +6,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 @Service
 public class AuthService {
 
@@ -28,6 +30,7 @@ public class AuthService {
         String hash = encoder.encode(request.password());
         return users.save(new User(email, hash));
     }
+
     @Transactional(readOnly = true)
     public User login(LoginRequest request) {
         String email = request.email().trim().toLowerCase();
@@ -40,5 +43,10 @@ public class AuthService {
         }
 
         return user;
+    }
+
+    @Transactional(readOnly = true)
+    public User getUser(UUID id) {
+        return users.findById(id).orElseThrow(InvalidCredentialsException::new);
     }
 }
