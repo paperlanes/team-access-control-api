@@ -13,7 +13,15 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      timeout: 500ms
+      connect-timeout: 500ms
 app:
   jwt:
     secret: dev-only-secret-change-me-this-must-be-at-least-32-bytes-long
     access-token-minutes: 15
+  rate-limit:
+    auth-requests-per-minute: 10

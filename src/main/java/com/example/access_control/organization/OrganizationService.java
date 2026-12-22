@@ -1,5 +1,6 @@
 package com.example.access_control.organization;
 
+import com.example.access_control.audit.AuditService;
 import com.example.access_control.user.User;
 import com.example.access_control.user.UserRepository;
 import org.springframework.http.HttpStatus;
@@ -20,15 +21,21 @@ public class OrganizationService {
     private final RoleRepository roles;
     private final MembershipRepository memberships;
     private final UserRepository users;
+    private final PermissionService permissionService;
+    private final AuditService auditService;
 
     public OrganizationService(OrganizationRepository organizations,
                                RoleRepository roles,
                                MembershipRepository memberships,
-                               UserRepository users) {
+                               UserRepository users,
+                               PermissionService permissionService,
+                               AuditService auditService) {
         this.organizations = organizations;
         this.roles = roles;
         this.memberships = memberships;
         this.users = users;
+        this.permissionService = permissionService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -40,17 +47,16 @@ public class OrganizationService {
         Membership membership = memberships.save(
                 new Membership(userId, organization.getId(), ownerRole));
 
+        auditService.record(organization.getId(), userId, "ORG_CREATED",
+                "organization", organization.getId(), "name=" + organization.getName());
+
         return OrganizationResponse.from(organization, membership);
     }
 
     @Transactional
     public MemberResponse addMember(UUID callerId, UUID organizationId, AddMemberRequest request) {
-        Membership caller = requireMembership(callerId, organizationId);
+        Membership caller = permissionService.requirePermission(callerId, organizationId, "member:add");
         String callerRole = caller.getRole().getName();
-
-        if (!callerRole.equals("owner") && !callerRole.equals("admin")) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only owners and admins can add members");
-        }
 
         boolean grantsHighRole = request.role().equals("owner") || request.role().equals("admin");
         if (grantsHighRole && !callerRole.equals("owner")) {
@@ -68,12 +74,42 @@ public class OrganizationService {
                 .orElseThrow(() -> new IllegalStateException("role is missing: " + request.role()));
 
         Membership saved = memberships.save(new Membership(target.getId(), organizationId, role));
+
+        auditService.record(organizationId, callerId, "MEMBER_ADDED", "user", target.getId(),
+                "email=" + target.getEmail() + ", role=" + role.getName());
+
         return MemberResponse.from(target, saved);
+    }
+
+    @Transactional
+    public void removeMember(UUID callerId, UUID organizationId, UUID targetUserId) {
+        Membership caller = permissionService.requirePermission(callerId, organizationId, "member:remove");
+
+        Membership target = memberships.findByUserIdAndOrganizationId(targetUserId, organizationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Member not found"));
+
+        String callerRole = caller.getRole().getName();
+        String targetRole = target.getRole().getName();
+
+        boolean targetIsPrivileged = targetRole.equals("owner") || targetRole.equals("admin");
+        if (targetIsPrivileged && !callerRole.equals("owner")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only an owner can remove an owner or admin");
+        }
+
+        if (targetRole.equals("owner")
+                && memberships.countByOrganizationIdAndRoleName(organizationId, "owner") <= 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot remove the last owner of an organization");
+        }
+
+        memberships.delete(target);
+
+        auditService.record(organizationId, callerId, "MEMBER_REMOVED", "user", targetUserId,
+                "role=" + targetRole);
     }
 
     @Transactional(readOnly = true)
     public List<MemberResponse> listMembers(UUID callerId, UUID organizationId) {
-        requireMembership(callerId, organizationId);
+        permissionService.requirePermission(callerId, organizationId, "member:view");
 
         List<Membership> members = memberships.findByOrganizationId(organizationId);
         Map<UUID, User> usersById = users.findAllById(
@@ -84,10 +120,5 @@ public class OrganizationService {
         return members.stream()
                 .map(m -> MemberResponse.from(usersById.get(m.getUserId()), m))
                 .toList();
-    }
-
-    private Membership requireMembership(UUID userId, UUID organizationId) {
-        return memberships.findByUserIdAndOrganizationId(userId, organizationId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Organization not found"));
     }
 }
